@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Animazione Macchina a Stati</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+        }
+
+        .presentation-wrapper {
+            width: 800px;
+            height: 800px;
+            position: relative;
+            transform-origin: center center;
+        }
+
+        .state-module {
+            position: absolute;
+            width: 220px;
+            height: 160px;
+            transform: translate(-50%, -50%) scale(0.9);
+            transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+            opacity: 0.4;
+            filter: grayscale(100%);
+            z-index: 10;
+            background: white;
+            border-radius: 1rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            border: 3px solid transparent;
+        }
+
+        .state-module.active {
+            opacity: 1;
+            transform: translate(-50%, -50%) scale(1.1);
+            filter: grayscale(0%);
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+            z-index: 20;
+        }
+
+        #mod-explore   { top: 10%; left: 50%; }
+        #mod-reach     { top: 50%; left: 90%; }
+        #mod-collision { top: 90%; left: 50%; }
+        #mod-end       { top: 50%; left: 10%; }
+
+        .active-explore   { border-color: #3b82f6; } 
+        .active-reach     { border-color: #f59e0b; } 
+        .active-collision { border-color: #ef4444; } 
+        .active-end       { border-color: #10b981; } 
+
+        .center-panel {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 440px;
+            height: 440px;
+            background: white;
+            border-radius: 50%;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.08);
+            z-index: 5;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 2.5rem;
+            border: 8px solid #f1f5f9;
+            transition: border-color 0.5s ease;
+        }
+
+        .fade-text {
+            animation: fadeIn 0.5s ease-in-out forwards;
+        }
+
+        @keyframes fadeIn {
+            0% { opacity: 0; transform: translateY(10px); }
+            100% { opacity: 1; transform: translateY(0); }
+        }
+
+        .svg-arrows {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        .path-line {
+            fill: none;
+            stroke: #cbd5e1;
+            stroke-width: 4;
+            stroke-dasharray: 10, 10;
+            transition: stroke 0.5s ease;
+        }
+
+        .path-line.active-path {
+            stroke: #64748b;
+            stroke-width: 6;
+            animation: dashMove 1s linear infinite;
+        }
+
+        @keyframes dashMove {
+            to { stroke-dashoffset: -20; }
+        }
+
+        .progress-ring-circle {
+            transition: stroke-dashoffset 5s linear;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+
+        /* Animazioni della Camera AI */
+        @keyframes scan {
+            0% { left: -10%; opacity: 0; }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            100% { left: 110%; opacity: 0; }
+        }
+        .animate-scanner {
+            animation: scan 2s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center overflow-hidden">
+
+    <!-- Header / Titolo Slide -->
+    <div class="absolute top-8 text-center z-50 pointer-events-none">
+        <h1 class="text-4xl font-bold text-slate-800 mb-2">Simulazione Loop Decisionale</h1>
+    </div>
+
+    <!-- Controlli Play/Pausa Spostati in Alto a Destra -->
+    <div class="absolute top-8 right-8 flex gap-4 z-50">
+        <button id="btn-toggle" onclick="togglePlay()" class="flex items-center gap-2 px-5 py-2.5 bg-slate-800 text-white text-sm font-semibold rounded-full hover:bg-slate-700 transition shadow-lg">
+            <i data-lucide="pause" id="icon-toggle" class="w-4 h-4"></i>
+            <span id="text-toggle">Pausa Simulazione</span>
+        </button>
+    </div>
+
+    <!-- Area Principale -->
+    <div class="presentation-wrapper" id="wrapper">
+        
+        <!-- Sfondo con Frecce Circolari -->
+        <svg class="svg-arrows" viewBox="0 0 800 800">
+            <!-- Cerchio tratteggiato base (raggio 320 per collegare i moduli) -->
+            <circle cx="400" cy="400" r="320" class="path-line" id="main-ring"></circle>
+            
+            <!-- Cerchio per il timer intorno al pannello centrale (raggio 240) -->
+            <circle cx="400" cy="400" r="240" fill="none" stroke="#e2e8f0" stroke-width="4"></circle>
+            <!-- 2 * pi * 240 = 1508 -->
+            <circle cx="400" cy="400" r="240" fill="none" stroke="#cbd5e1" stroke-width="8" stroke-dasharray="1508" stroke-dashoffset="0" class="progress-ring-circle" id="progress-ring"></circle>
+        </svg>
+
+        <!-- Pannello Centrale: Spiegazione Dinamica & Camera View -->
+        <div class="center-panel" id="center-panel">
+            <div id="dynamic-content" class="w-full flex flex-col items-center">
+                <!-- Contenuto iniettato via JS -->
+            </div>
+        </div>
+
+        <!-- Modulo 1: EXPLORE -->
+        <div class="state-module" id="mod-explore">
+            <div class="w-14 h-14 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center mb-2">
+                <i data-lucide="search" class="w-7 h-7"></i>
+            </div>
+            <h3 class="text-lg font-bold text-slate-800">EXPLORE</h3>
+        </div>
+
+        <!-- Modulo 2: REACH -->
+        <div class="state-module" id="mod-reach">
+            <div class="w-14 h-14 bg-amber-100 text-amber-600 rounded-full flex items-center justify-center mb-2">
+                <i data-lucide="navigation" class="w-7 h-7"></i>
+            </div>
+            <h3 class="text-lg font-bold text-slate-800">REACH</h3>
+        </div>
+
+        <!-- Modulo 3: COLLISION -->
+        <div class="state-module" id="mod-collision">
+            <div class="w-14 h-14 bg-red-100 text-red-600 rounded-full flex items-center justify-center mb-2">
+                <i data-lucide="alert-triangle" class="w-7 h-7"></i>
+            </div>
+            <h3 class="text-lg font-bold text-slate-800">COLLISION</h3>
+        </div>
+
+        <!-- Modulo 4: END -->
+        <div class="state-module" id="mod-end">
+            <div class="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mb-2">
+                <i data-lucide="check-circle" class="w-7 h-7"></i>
+            </div>
+            <h3 class="text-lg font-bold text-slate-800">END</h3>
+        </div>
+
+    </div>
+
+    <script>
+        lucide.createIcons();
+
+        function resizeWrapper() {
+            const wrapper = document.getElementById('wrapper');
+            const scale = Math.min(window.innerWidth / 900, window.innerHeight / 900, 1);
+            wrapper.style.transform = `scale(${scale})`;
+        }
+        window.addEventListener('resize', resizeWrapper);
+        resizeWrapper();
+
+        // I componenti visivi della "Camera" del Robot in HTML/CSS
+        const cameraViews = {
+            explore: `
+                <div class="relative w-full h-28 bg-slate-800 rounded-xl overflow-hidden border-2 border-slate-600 mb-4 shadow-inner">
+                    <div class="absolute inset-0 opacity-20" style="background-image: linear-gradient(#64748b 1px, transparent 1px), linear-gradient(90deg, #64748b 1px, transparent 1px); background-size: 20px 20px;"></div>
+                    <div class="absolute top-0 bottom-0 w-1 bg-blue-400 shadow-[0_0_15px_4px_rgba(96,165,250,0.6)] animate-scanner z-10"></div>
+                    <div class="absolute top-2 left-2 text-[10px] text-blue-400 font-mono font-bold">FOV: 90&deg; | YAW: +15&deg;</div>
+                    <i data-lucide="eye" class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-8 h-8 text-slate-400 opacity-50"></i>
+                    <div class="absolute bottom-2 right-2 text-[9px] text-slate-400 font-mono">SEARCHING...</div>
+                </div>`,
+            reach: `
+                <div class="relative w-full h-28 bg-slate-100 rounded-xl overflow-hidden border-2 border-slate-300 mb-4 shadow-inner">
+                    <div class="absolute inset-0 opacity-20" style="background-image: linear-gradient(#64748b 1px, transparent 1px), linear-gradient(90deg, #64748b 1px, transparent 1px); background-size: 20px 20px;"></div>
+                    <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-20 h-16 border-2 border-green-500 bg-green-500/10 flex items-center justify-center shadow-[0_0_10px_rgba(34,197,94,0.3)]">
+                         <div class="w-2 h-2 bg-red-500 rounded-full shadow-[0_0_5px_rgba(239,68,68,1)]"></div>
+                         <div class="absolute -top-5 left-[-2px] bg-green-500 text-white text-[9px] px-1.5 py-0.5 font-mono font-bold">YOLO 0.94</div>
+                    </div>
+                    <div class="absolute bottom-2 left-2 text-[10px] text-slate-600 font-mono font-bold">DIST: 2.4m</div>
+                </div>`,
+            collision: `
+                <div class="relative w-full h-28 bg-red-900/20 rounded-xl overflow-hidden border-2 border-red-500 mb-4 shadow-inner">
+                    <div class="absolute inset-0 opacity-20" style="background-image: linear-gradient(#ef4444 1px, transparent 1px), linear-gradient(90deg, #ef4444 1px, transparent 1px); background-size: 20px 20px;"></div>
+                    <div class="absolute inset-0 bg-red-500/20 animate-pulse"></div>
+                    <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 flex flex-col items-center">
+                        <i data-lucide="alert-triangle" class="w-8 h-8 text-red-600 mb-1 drop-shadow-md"></i>
+                        <span class="text-[10px] font-bold text-red-800 bg-red-200 px-2 py-0.5 rounded border border-red-300">IMPACT DETECTED</span>
+                    </div>
+                </div>`,
+            end: `
+                <div class="relative w-full h-28 bg-emerald-50 rounded-xl overflow-hidden border-2 border-emerald-400 mb-4 shadow-inner">
+                    <div class="absolute inset-0 opacity-30" style="background-image: radial-gradient(#10b981 1px, transparent 1px); background-size: 10px 10px;"></div>
+                    <div class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-32 h-20 border-4 border-emerald-500 bg-emerald-500/20 flex flex-col items-center justify-center">
+                         <i data-lucide="check" class="w-10 h-10 text-emerald-600 drop-shadow-md"></i>
+                         <div class="absolute -top-6 left-[-4px] bg-emerald-500 text-white text-[10px] px-2 py-0.5 font-mono font-bold">TARGET LOCKED</div>
+                    </div>
+                    <div class="absolute bottom-2 right-2 bg-emerald-200 text-emerald-800 text-[10px] px-2 py-0.5 rounded font-mono font-bold">d < 0.80m</div>
+                </div>`
+        };
+
+        const sequence = [
+            {
+                state: 'explore',
+                color: '#3b82f6',
+                eventTitle: "Ricerca Attiva",
+                reason: "Il target non è visibile. Il VLM analizza il prompt e decide di esplorare l'ambiente.",
+                view: cameraViews.explore
+            },
+            {
+                state: 'reach',
+                color: '#f59e0b',
+                eventTitle: "Pianificazione Azioni",
+                reason: "Il target è visibile grazie a YOLO. Il VLM elabora un piano di azioni per guidare l'avvicinamento.",
+                view: cameraViews.reach
+            },
+            {
+                state: 'collision',
+                color: '#ef4444',
+                eventTitle: "Validazione e Recupero",
+                reason: "Il VLM riceve il feedback della collisione e decide di passare a COLLISION per una manovra di evasione.",
+                view: cameraViews.collision
+            },
+            {
+                state: 'reach',
+                color: '#f59e0b',
+                eventTitle: "Ripresa Navigazione",
+                reason: "L'ostacolo è superato. Il VLM analizza la nuova vista sgombra ed elabora un nuovo piano di avvicinamento.",
+                view: cameraViews.reach
+            },
+            {
+                state: 'end',
+                color: '#10b981',
+                eventTitle: "Verifica e Terminazione",
+                reason: "Il VLM con il context deduce che la distanza è minima e propone END. L'Orchestratore verifica (d < 0.8m) e convalida.",
+                view: cameraViews.end
+            }
+        ];
+
+        let currentIndex = 0;
+        let isPlaying = true;
+        let loopTimer;
+        const TIME_PER_STEP = 8000; // Aumentato a 8s per permettere di guardare schermo + testo
+
+        function updateUI() {
+            const currentObj = sequence[currentIndex];
+            const stateName = currentObj.state;
+
+            ['explore', 'reach', 'collision', 'end'].forEach(s => {
+                document.getElementById(`mod-${s}`).className = 'state-module';
+            });
+
+            const activeCard = document.getElementById(`mod-${stateName}`);
+            activeCard.classList.add('active', `active-${stateName}`);
+
+            const centerPanel = document.getElementById('center-panel');
+            centerPanel.style.borderColor = currentObj.color;
+            
+            const contentDiv = document.getElementById('dynamic-content');
+            contentDiv.classList.remove('fade-text');
+            void contentDiv.offsetWidth; 
+            
+            contentDiv.innerHTML = `
+                ${currentObj.view}
+                <div class="text-[11px] font-bold tracking-widest uppercase mb-1" style="color: ${currentObj.color}">
+                    STATO SCELTO: ${stateName.toUpperCase()}
+                </div>
+                <h2 class="text-xl font-bold text-slate-800 mb-2">${currentObj.eventTitle}</h2>
+                <p class="text-slate-600 leading-relaxed text-[14px]">
+                    ${currentObj.reason}
+                </p>
+            `;
+            contentDiv.classList.add('fade-text');
+            
+            // Reinizializza icone aggiunte dinamicamente
+            lucide.createIcons();
+
+            const mainRing = document.getElementById('main-ring');
+            mainRing.style.stroke = currentObj.color;
+            mainRing.classList.add('active-path');
+
+            const progressRing = document.getElementById('progress-ring');
+            progressRing.style.transition = 'none';
+            progressRing.style.strokeDashoffset = '1508'; 
+            progressRing.style.stroke = currentObj.color;
+            
+            if (isPlaying) {
+                setTimeout(() => {
+                    progressRing.style.transition = `stroke-dashoffset ${TIME_PER_STEP}ms linear`;
+                    progressRing.style.strokeDashoffset = '0'; 
+                }, 50);
+            }
+        }
+
+        function nextStep() {
+            currentIndex = (currentIndex + 1) % sequence.length;
+            updateUI();
+        }
+
+        function togglePlay() {
+            const icon = document.getElementById('icon-toggle');
+            const text = document.getElementById('text-toggle');
+            const progressRing = document.getElementById('progress-ring');
+
+            if (isPlaying) {
+                clearInterval(loopTimer);
+                isPlaying = false;
+                icon.setAttribute('data-lucide', 'play');
+                text.innerText = 'Riprendi Simulazione';
+                lucide.createIcons();
+                
+                const computedStyle = window.getComputedStyle(progressRing);
+                const currentOffset = computedStyle.getPropertyValue('stroke-dashoffset');
+                progressRing.style.transition = 'none';
+                progressRing.style.strokeDashoffset = currentOffset;
+                document.getElementById('main-ring').classList.remove('active-path');
+            } else {
+                isPlaying = true;
+                icon.setAttribute('data-lucide', 'pause');
+                text.innerText = 'Pausa Simulazione';
+                lucide.createIcons();
+                
+                nextStep(); 
+                loopTimer = setInterval(nextStep, TIME_PER_STEP);
+            }
+        }
+
+        updateUI();
+        loopTimer = setInterval(nextStep, TIME_PER_STEP);
+
+    </script>
+</body>
+</html>
